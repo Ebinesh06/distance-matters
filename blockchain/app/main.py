@@ -1,26 +1,24 @@
+from __future__ import annotations
 
-from datetime import datetime, timezone
-from hashlib import sha256
+import hashlib
 import json
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-# --------------------------------------------------
-# CONFIGURATION
-# --------------------------------------------------
 
-BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = BASE_DIR / "kiranamate.db"
+# DATABASE
+DB_PATH = Path(__file__).resolve().parent / "kiranamate.db"
 
 app = FastAPI(
     title="KiranaMate Demo Blockchain API",
-    description="Persistent blockchain audit trail for shipment tracking.",
-    version="2.0.0",
+    description="Blockchain audit trail for shipment and inventory events.",
+    version="3.0.0",
 )
 
 app.add_middleware(
@@ -31,7 +29,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-STATUSES = {
+
+SHIPMENT_STATUSES = {
     "CREATED",
     "DISPATCHED",
     "IN_TRANSIT",
@@ -42,138 +41,238 @@ STATUSES = {
     "DELIVERY_FAILED",
 }
 
-
-# --------------------------------------------------
-# DATABASE
-# --------------------------------------------------
-
-def get_connection():
-    connection = sqlite3.connect(DB_PATH)
-    connection.row_factory = sqlite3.Row
-    return connection
+INVENTORY_EVENT_TYPES = {
+    "STOCKOUT_PREDICTED",
+    "RESTOCK_RECOMMENDED",
+    "RESTOCK_APPROVED",
+    "PURCHASE_ORDER_CREATED",
+    "RESTOCK_RECEIVED",
+}
 
 
-def initialize_database():
-    with get_connection() as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS blocks (
-                block_index INTEGER PRIMARY KEY,
-                timestamp TEXT NOT NULL,
-                previous_hash TEXT NOT NULL,
-                data_json TEXT NOT NULL,
-                block_hash TEXT NOT NULL
-            )
-        """)
-
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS shipments (
-                shipment_id TEXT PRIMARY KEY,
-                details_json TEXT NOT NULL
-            )
-        """)
+def utc_now():
+    return datetime.now(timezone.utc).isoformat()
 
 
-# --------------------------------------------------
-# BLOCKCHAIN UTILITIES
-# --------------------------------------------------
-
-def canonical(data: dict) -> str:
+def canonical_json(value):
     return json.dumps(
-        data,
+        value,
         sort_keys=True,
         separators=(",", ":"),
-        ensure_ascii=False
+        default=str
     )
 
 
-def make_hash(data: dict) -> str:
-    return sha256(canonical(data).encode("utf-8")).hexdigest()
+def calculate_hash(block):
+    content = {
+        "index": block["index"],
+        "timestamp": block["timestamp"],
+        "previous_hash": block["previous_hash"],
+        "data": block["data"],
+    }
+
+    return hashlib.sha256(
+        canonical_json(content).encode("utf-8")
+    ).hexdigest()
 
 
-# --------------------------------------------------
-# PYDANTIC MODELS
-# --------------------------------------------------
+# DATABASE INITIALIZATION
+
+class Database:
+
+    def __init__(self, db_path):
+        self.db_path = db_path
+        self.initialize()
+
+    def connect(self):
+        connection = sqlite3.connect(
+            self.db_path,
+            timeout=15
+        )
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def initialize(self):
+
+        self.db_path.parent.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
+        with self.connect() as conn:
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS blocks (
+                    block_index INTEGER PRIMARY KEY,
+                    timestamp TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    data_json TEXT NOT NULL,
+                    block_hash TEXT NOT NULL
+                )
+            """)
+
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS shipments (
+                    shipment_id TEXT PRIMARY KEY,
+                    details_json TEXT NOT NULL,
+                    current_status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+            """)
+
+            conn.commit()
+
+
+db = Database(DB_PATH)
+
+
+# REQUEST MODELS
 
 class ShipmentCreate(BaseModel):
-    shipment_id: str = Field(min_length=1, max_length=64)
+
+    shipment_id: str = Field(
+        min_length=1,
+        max_length=64
+    )
+
     product_name: str
     supplier: str
     origin: str
     destination: str
-    expected_delivery: Optional[str] = None
+    expected_delivery: str
 
 
 class StatusUpdate(BaseModel):
+
     status: str
-    updated_by: str = "KiranaMate operator"
+    updated_by: str = "KiranaMate backend"
     note: Optional[str] = None
 
 
-# --------------------------------------------------
-# DEMO BLOCKCHAIN
-# --------------------------------------------------
+class InventoryEventCreate(BaseModel):
+
+    event_type: str
+
+    product_id: str = Field(
+        min_length=1,
+        max_length=64
+    )
+
+    product_name: str
+
+    quantity: Optional[float] = None
+    unit: Optional[str] = None
+    supplier_id: Optional[str] = None
+
+    recorded_by: str = "KiranaMate backend"
+
+    details: dict[str, Any] = Field(
+        default_factory=dict
+    )
+
+
+# BLOCKCHAIN CLASS
 
 class DemoBlockchain:
 
     def __init__(self):
-        self.blocks = []
-        self.shipments = {}
-        self.load_chain()
+        self.ensure_genesis_block()
 
-    def load_chain(self):
-        """Restore saved blocks and shipments after restart."""
+    def get_blocks(self):
 
-        with get_connection() as conn:
+        with db.connect() as conn:
 
-            rows = conn.execute(
-                "SELECT * FROM blocks ORDER BY block_index"
-            ).fetchall()
+            rows = conn.execute("""
+                SELECT *
+                FROM blocks
+                ORDER BY block_index ASC
+            """).fetchall()
 
-            for row in rows:
-                self.blocks.append({
-                    "index": row["block_index"],
-                    "timestamp": row["timestamp"],
-                    "previous_hash": row["previous_hash"],
-                    "data": json.loads(row["data_json"]),
-                    "hash": row["block_hash"],
-                })
+        return [
+            {
+                "index": row["block_index"],
+                "timestamp": row["timestamp"],
+                "previous_hash": row["previous_hash"],
+                "data": json.loads(row["data_json"]),
+                "hash": row["block_hash"],
+            }
+            for row in rows
+        ]
 
-            shipment_rows = conn.execute(
-                "SELECT * FROM shipments"
-            ).fetchall()
+    def ensure_genesis_block(self):
 
-            for row in shipment_rows:
-                self.shipments[row["shipment_id"]] = json.loads(
-                    row["details_json"]
-                )
+        with db.connect() as conn:
 
-        if not self.blocks:
-            self._append_block({
-                "event": "GENESIS",
-                "message": "KiranaMate persistent demo chain initialized",
-            })
+            row = conn.execute("""
+                SELECT block_index
+                FROM blocks
+                ORDER BY block_index
+                LIMIT 1
+            """).fetchone()
 
-    def _append_block(self, payload: dict):
+            if row is None:
 
-        previous_hash = (
-            self.blocks[-1]["hash"]
-            if self.blocks
-            else "0" * 64
-        )
+                block = {
+                    "index": 0,
+                    "timestamp": utc_now(),
+                    "previous_hash": "0" * 64,
+                    "data": {
+                        "type": "GENESIS",
+                        "message": "KiranaMate demo chain"
+                    }
+                }
 
-        block = {
-            "index": len(self.blocks),
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "previous_hash": previous_hash,
-            "data": payload,
-        }
+                block_hash = calculate_hash(block)
 
-        block["hash"] = make_hash(block)
+                conn.execute("""
+                    INSERT INTO blocks
+                    (
+                        block_index,
+                        timestamp,
+                        previous_hash,
+                        data_json,
+                        block_hash
+                    )
+                    VALUES (?, ?, ?, ?, ?)
+                """, (
+                    block["index"],
+                    block["timestamp"],
+                    block["previous_hash"],
+                    canonical_json(block["data"]),
+                    block_hash
+                ))
 
-        # Save block before adding it to in-memory chain.
-        with get_connection() as conn:
+                conn.commit()
+
+    def append_block(self, data):
+
+        with db.connect() as conn:
+
+            conn.execute("BEGIN IMMEDIATE")
+
+            previous = conn.execute("""
+                SELECT *
+                FROM blocks
+                ORDER BY block_index DESC
+                LIMIT 1
+            """).fetchone()
+
+            if previous is None:
+                raise RuntimeError("Genesis block is missing.")
+
+            block = {
+                "index": previous["block_index"] + 1,
+                "timestamp": utc_now(),
+                "previous_hash": previous["block_hash"],
+                "data": data
+            }
+
+            block_hash = calculate_hash(block)
+
             conn.execute("""
-                INSERT INTO blocks (
+                INSERT INTO blocks
+                (
                     block_index,
                     timestamp,
                     previous_hash,
@@ -185,239 +284,494 @@ class DemoBlockchain:
                 block["index"],
                 block["timestamp"],
                 block["previous_hash"],
-                canonical(payload),
-                block["hash"],
+                canonical_json(block["data"]),
+                block_hash
             ))
 
-        self.blocks.append(block)
+            conn.commit()
+
+        block["hash"] = block_hash
 
         return block
 
-    def save_shipment(self, shipment):
-        with get_connection() as conn:
-            conn.execute("""
-                INSERT OR REPLACE INTO shipments
-                (shipment_id, details_json)
-                VALUES (?, ?)
-            """, (
-                shipment["shipment_id"],
-                canonical(shipment),
-            ))
-
-    def create_shipment(self, shipment: ShipmentCreate):
-
-        sid = shipment.shipment_id.strip()
-
-        if sid in self.shipments:
-            raise ValueError("Shipment ID already exists")
-
-        record = shipment.model_dump()
-        record["shipment_id"] = sid
-        record["current_status"] = "CREATED"
-
-        self.shipments[sid] = record
-        self.save_shipment(record)
-
-        block = self._append_block({
-            "event": "SHIPMENT_CREATED",
-            "shipment_id": sid,
-            "details": record,
-            "updated_by": "KiranaMate system",
-        })
-
-        return record, block
-
-    def update_status(self, sid: str, update: StatusUpdate):
-
-        if sid not in self.shipments:
-            raise KeyError("Shipment not found")
-
-        status = update.status.strip().upper()
-
-        if status not in STATUSES:
-            raise ValueError(
-                f"Invalid status. Choose from: {', '.join(sorted(STATUSES))}"
-            )
-
-        shipment = self.shipments[sid]
-        previous = shipment["current_status"]
-
-        if previous in {"DELIVERED", "CANCELLED"}:
-            raise ValueError("Shipment is already closed")
-
-        shipment["current_status"] = status
-
-        self.save_shipment(shipment)
-
-        block = self._append_block({
-            "event": "SHIPMENT_STATUS_UPDATED",
-            "shipment_id": sid,
-            "previous_status": previous,
-            "new_status": status,
-            "updated_by": update.updated_by,
-            "note": update.note,
-        })
-
-        return shipment, block
+    # VERIFY BLOCKCHAIN
 
     def verify(self):
 
-        issues = []
+        blocks = self.get_blocks()
 
-        for i, block in enumerate(self.blocks):
+        errors = []
 
-            expected_previous = (
-                self.blocks[i - 1]["hash"]
-                if i > 0
-                else "0" * 64
-            )
+        if not blocks:
 
-            if block["previous_hash"] != expected_previous:
-                issues.append({
-                    "block": i,
-                    "problem": "previous_hash_mismatch"
-                })
-
-            content = {
-                key: value
-                for key, value in block.items()
-                if key != "hash"
+            return {
+                "valid": False,
+                "block_count": 0,
+                "errors": ["Chain is empty"]
             }
 
-            if make_hash(content) != block["hash"]:
-                issues.append({
-                    "block": i,
-                    "problem": "hash_mismatch"
-                })
+        for position, block in enumerate(blocks):
+
+            if block["index"] != position:
+
+                errors.append(
+                    f"Unexpected block index at position {position}"
+                )
+
+            expected_hash = calculate_hash(block)
+
+            if expected_hash != block["hash"]:
+
+                errors.append(
+                    f"Hash mismatch at block {block['index']}"
+                )
+
+            if position == 0:
+
+                if block["previous_hash"] != "0" * 64:
+
+                    errors.append(
+                        "Genesis block has an invalid previous hash"
+                    )
+
+            elif block["previous_hash"] != blocks[position - 1]["hash"]:
+
+                errors.append(
+                    f"Previous-hash mismatch at block {block['index']}"
+                )
 
         return {
-            "valid": len(issues) == 0,
-            "block_count": len(self.blocks),
-            "issues": issues,
+            "valid": len(errors) == 0,
+            "block_count": len(blocks),
+            "errors": errors
+        }
+
+    # CREATE SHIPMENT
+
+    def create_shipment(self, shipment):
+
+        shipment_id = shipment.shipment_id.strip()
+
+        if not shipment_id:
+
+            raise HTTPException(
+                status_code=400,
+                detail="shipment_id cannot be empty"
+            )
+
+        details = shipment.model_dump()
+
+        details["shipment_id"] = shipment_id
+
+        timestamp = utc_now()
+
+        with db.connect() as conn:
+
+            conn.execute("BEGIN IMMEDIATE")
+
+            exists = conn.execute("""
+                SELECT shipment_id
+                FROM shipments
+                WHERE shipment_id = ?
+            """, (shipment_id,)).fetchone()
+
+            if exists:
+
+                raise HTTPException(
+                    status_code=409,
+                    detail="Shipment already exists"
+                )
+
+            latest = conn.execute("""
+                SELECT *
+                FROM blocks
+                ORDER BY block_index DESC
+                LIMIT 1
+            """).fetchone()
+
+            if latest is None:
+                raise RuntimeError("Genesis block is missing")
+
+            event = {
+                "event_type": "SHIPMENT_CREATED",
+                **details,
+                "updated_by": "KiranaMate backend",
+                "recorded_at": timestamp
+            }
+
+            block = {
+                "index": latest["block_index"] + 1,
+                "timestamp": timestamp,
+                "previous_hash": latest["block_hash"],
+                "data": event
+            }
+
+            block_hash = calculate_hash(block)
+
+            conn.execute("""
+                INSERT INTO shipments
+                (
+                    shipment_id,
+                    details_json,
+                    current_status,
+                    created_at,
+                    updated_at
+                )
+                VALUES (?, ?, ?, ?, ?)
+            """, (
+                shipment_id,
+                canonical_json(details),
+                "CREATED",
+                timestamp,
+                timestamp
+            ))
+
+            conn.execute("""
+                INSERT INTO blocks
+                (
+                    block_index,
+                    timestamp,
+                    previous_hash,
+                    data_json,
+                    block_hash
+                )
+                VALUES (?, ?, ?, ?, ?)
+            """, (
+                block["index"],
+                timestamp,
+                block["previous_hash"],
+                canonical_json(event),
+                block_hash
+            ))
+
+            conn.commit()
+
+        return {
+            "message": "Shipment created and recorded on blockchain",
+            "shipment": {
+                **details,
+                "current_status": "CREATED"
+            },
+            "block": {
+                **block,
+                "hash": block_hash
+            }
+        }
+
+    # UPDATE SHIPMENT STATUS
+
+    def update_shipment_status(self, shipment_id, update):
+
+        status = update.status.strip().upper()
+
+        if status not in SHIPMENT_STATUSES:
+
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid status. Allowed values: {sorted(SHIPMENT_STATUSES)}"
+            )
+
+        timestamp = utc_now()
+
+        with db.connect() as conn:
+
+            conn.execute("BEGIN IMMEDIATE")
+
+            row = conn.execute("""
+                SELECT *
+                FROM shipments
+                WHERE shipment_id = ?
+            """, (shipment_id,)).fetchone()
+
+            if row is None:
+
+                raise HTTPException(
+                    status_code=404,
+                    detail="Shipment not found"
+                )
+
+            latest = conn.execute("""
+                SELECT *
+                FROM blocks
+                ORDER BY block_index DESC
+                LIMIT 1
+            """).fetchone()
+
+            event = {
+                "event_type": "SHIPMENT_STATUS_UPDATED",
+                "shipment_id": shipment_id,
+                "previous_status": row["current_status"],
+                "status": status,
+                "updated_by": update.updated_by,
+                "note": update.note,
+                "recorded_at": timestamp
+            }
+
+            block = {
+                "index": latest["block_index"] + 1,
+                "timestamp": timestamp,
+                "previous_hash": latest["block_hash"],
+                "data": event
+            }
+
+            block_hash = calculate_hash(block)
+
+            conn.execute("""
+                UPDATE shipments
+                SET current_status = ?, updated_at = ?
+                WHERE shipment_id = ?
+            """, (
+                status,
+                timestamp,
+                shipment_id
+            ))
+
+            conn.execute("""
+                INSERT INTO blocks
+                (
+                    block_index,
+                    timestamp,
+                    previous_hash,
+                    data_json,
+                    block_hash
+                )
+                VALUES (?, ?, ?, ?, ?)
+            """, (
+                block["index"],
+                timestamp,
+                block["previous_hash"],
+                canonical_json(event),
+                block_hash
+            ))
+
+            conn.commit()
+
+        return {
+            "message": "Shipment status updated and recorded",
+            "shipment_id": shipment_id,
+            "previous_status": row["current_status"],
+            "current_status": status,
+            "block": {
+                **block,
+                "hash": block_hash
+            }
+        }
+
+    # INVENTORY EVENT RECORDING
+
+    def record_inventory_event(self, payload):
+
+        event_type = payload.event_type.strip().upper()
+
+        if event_type not in INVENTORY_EVENT_TYPES:
+
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid event_type. Allowed values: {sorted(INVENTORY_EVENT_TYPES)}"
+            )
+
+        event = {
+            "event_type": event_type,
+            "product_id": payload.product_id.strip(),
+            "product_name": payload.product_name,
+            "quantity": payload.quantity,
+            "unit": payload.unit,
+            "supplier_id": payload.supplier_id,
+            "recorded_by": payload.recorded_by,
+            "details": payload.details,
+            "recorded_at": utc_now()
+        }
+
+        block = self.append_block(event)
+
+        return {
+            "message": "Inventory event recorded on blockchain",
+            "event": event,
+            "block": block
         }
 
 
-# --------------------------------------------------
-# INITIALIZE APPLICATION
-# --------------------------------------------------
+# INITIALIZE BLOCKCHAIN
 
-initialize_database()
 chain = DemoBlockchain()
 
 
-# --------------------------------------------------
-# API ROUTES
-# --------------------------------------------------
+# GENERAL ENDPOINTS
 
 @app.get("/")
 def root():
+
     return {
-        "name": "KiranaMate Demo Blockchain API",
+        "project": "KiranaMate Demo Blockchain",
+        "version": "3.0.0",
         "status": "running",
-        "version": "2.0.0",
-        "storage": "SQLite persistent storage",
-        "docs": "/docs",
+        "features": [
+            "shipment audit trail",
+            "inventory audit trail",
+            "blockchain verification"
+        ],
+        "note": "AI predictions are handled by the main backend."
     }
 
 
 @app.get("/health")
 def health():
+
     return {
-        "status": "ok",
-        "chain": "persistent-demo-blockchain",
-        "blocks": len(chain.blocks),
-        "shipments": len(chain.shipments),
+        "status": "healthy",
+        "database": DB_PATH.name
     }
 
+
+# ==========================================
+# CP1 - SHIPMENT TRACKING
+# ==========================================
 
 @app.post("/shipments", status_code=201)
 def create_shipment(payload: ShipmentCreate):
 
-    try:
-        shipment, block = chain.create_shipment(payload)
-
-        return {
-            "message": "Shipment registered on persistent demo chain",
-            "shipment": shipment,
-            "block": block,
-        }
-
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
+    return chain.create_shipment(payload)
 
 
 @app.get("/shipments")
-def list_shipments():
+def get_shipments():
+
+    with db.connect() as conn:
+
+        rows = conn.execute("""
+            SELECT *
+            FROM shipments
+            ORDER BY created_at DESC
+        """).fetchall()
+
     return {
-        "shipments": list(chain.shipments.values()),
-        "count": len(chain.shipments),
+        "count": len(rows),
+        "shipments": [
+            {
+                **json.loads(row["details_json"]),
+                "current_status": row["current_status"],
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"]
+            }
+            for row in rows
+        ]
     }
 
 
 @app.get("/shipments/{shipment_id}")
 def get_shipment(shipment_id: str):
 
-    if shipment_id not in chain.shipments:
+    with db.connect() as conn:
+
+        row = conn.execute("""
+            SELECT *
+            FROM shipments
+            WHERE shipment_id = ?
+        """, (shipment_id,)).fetchone()
+
+    if row is None:
+
         raise HTTPException(
             status_code=404,
             detail="Shipment not found"
         )
 
-    return chain.shipments[shipment_id]
+    return {
+        **json.loads(row["details_json"]),
+        "current_status": row["current_status"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"]
+    }
 
 
 @app.post("/shipments/{shipment_id}/status")
-def update_shipment(shipment_id: str, payload: StatusUpdate):
+def update_shipment_status(
+    shipment_id: str,
+    payload: StatusUpdate
+):
 
-    try:
-        shipment, block = chain.update_status(shipment_id, payload)
-
-        return {
-            "message": "Shipment status recorded on persistent demo chain",
-            "shipment": shipment,
-            "block": block,
-        }
-
-    except KeyError as exc:
-        raise HTTPException(
-            status_code=404,
-            detail=str(exc).strip("'")
-        )
-
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+    return chain.update_shipment_status(
+        shipment_id,
+        payload
+    )
 
 
 @app.get("/shipments/{shipment_id}/history")
 def shipment_history(shipment_id: str):
 
-    if shipment_id not in chain.shipments:
+    with db.connect() as conn:
+
+        exists = conn.execute("""
+            SELECT shipment_id
+            FROM shipments
+            WHERE shipment_id = ?
+        """, (shipment_id,)).fetchone()
+
+    if exists is None:
+
         raise HTTPException(
             status_code=404,
             detail="Shipment not found"
         )
 
-    history = [
+    matching = [
         block
-        for block in chain.blocks
+        for block in chain.get_blocks()
         if block["data"].get("shipment_id") == shipment_id
     ]
 
     return {
         "shipment_id": shipment_id,
-        "event_count": len(history),
-        "history": history,
+        "event_count": len(matching),
+        "events": matching
     }
 
 
+# ==========================================
+# CP2 - INVENTORY AUDIT TRAIL
+# ==========================================
+
+@app.post("/inventory/events", status_code=201)
+def record_inventory_event(payload: InventoryEventCreate):
+
+    return chain.record_inventory_event(payload)
+
+
+@app.get("/inventory/{product_id}/history")
+def inventory_history(product_id: str):
+
+    matching = [
+        block
+        for block in chain.get_blocks()
+        if (
+            block["data"].get("product_id") == product_id
+            and block["data"].get("event_type") in INVENTORY_EVENT_TYPES
+        )
+    ]
+
+    return {
+        "product_id": product_id,
+        "event_count": len(matching),
+        "events": matching
+    }
+
+
+# ==========================================
+# BLOCKCHAIN ENDPOINTS
+# ==========================================
+
 @app.get("/blockchain/blocks")
 def get_blocks():
+
+    blocks = chain.get_blocks()
+
     return {
-        "blocks": chain.blocks,
-        "count": len(chain.blocks),
+        "block_count": len(blocks),
+        "blocks": blocks
     }
 
 
 @app.get("/blockchain/verify")
-def verify_chain():
+def verify_blockchain():
+
     return chain.verify()
