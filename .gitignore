@@ -8,3 +8,15 @@ __pycache__/
 .env
 .vscode/
 .idea/
+
+# Frontend dependencies and generated files
+**/node_modules/
+**/dist/
+**/.vite/
+**/.tmp/
+
+# Extracted archive duplicates
+Front_End/.git/
+Front_End/backend/
+Front_End/blockchain/
+Front_End/images/

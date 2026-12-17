@@ -1,0 +1,103 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-canvas: #F3F5F7;
+  --color-ink: #202630;
+  --color-ink-secondary: #66717E;
+  --color-accent: #F47732;
+  --color-accent-hover: #DF6420;
+  --color-steel: #AAB7C5;
+  --color-surface: #FFFFFF;
+  --color-border: #E4E8EC;
+}
+
+:root {
+  color-scheme: light;
+  --bg-canvas: #F3F5F7;
+  --bg-surface: #FFFFFF;
+  --text-primary: #202630;
+  --text-secondary: #66717E;
+  --accent-orange: #F47732;
+  --steel-blue: #AAB7C5;
+  --border-hairline: #E4E8EC;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+/* Crisp architectural surfaces */
+.surface-card {
+  background-color: #FFFFFF;
+  border: 1px solid #E4E8EC;
+  box-shadow: 0 4px 20px -6px rgba(32, 38, 48, 0.06), 0 1px 3px rgba(32, 38, 48, 0.03);
+}
+
+.surface-card-hover {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+.surface-card-hover:hover {
+  border-color: rgba(244, 119, 50, 0.45);
+  box-shadow: 0 14px 32px -10px rgba(32, 38, 48, 0.10);
+}
+
+/* Selective translucent floating panel for spatial warehouse hero */
+.surface-floating {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid #E4E8EC;
+  box-shadow: 0 12px 32px -8px rgba(32, 38, 48, 0.09);
+}
+
+/* Leaflet map overrides */
+.leaflet-container {
+  font-family: var(--font-sans);
+  background-color: #E4E8EC;
+  z-index: 1;
+}
+.leaflet-popup-content-wrapper {
+  background-color: #FFFFFF;
+  color: #202630;
+  border: 1px solid #E4E8EC;
+  border-radius: 12px;
+  box-shadow: 0 12px 28px -6px rgba(32, 38, 48, 0.14);
+}
+.leaflet-popup-tip {
+  background-color: #FFFFFF;
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #F3F5F7;
+}
+::-webkit-scrollbar-thumb {
+  background: #AAB7C5;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #F47732;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
