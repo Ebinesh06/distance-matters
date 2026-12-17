@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, status
@@ -20,11 +21,20 @@ from schemas import (
 )
 from services import shipment_service
 from services.blockchain_service import blockchain_adapter
+from services.blockchain_app_service import (
+    sync_inventory_event,
+    sync_shipment_created,
+    sync_shipment_status,
+)
 from services.ml_service import ml_adapter
 from websocket_manager import ws_manager
-from services.inventory_service import receive_delivered_shipment
+from services.inventory_service import (
+    get_item_by_product_id,
+    receive_delivered_shipment,
+)
 
 router = APIRouter(prefix="/api/shipments", tags=["Shipments"])
+logger = logging.getLogger(__name__)
 
 
 @router.get(
@@ -75,6 +85,11 @@ async def create_shipment(
     shipment, history = shipment_service.create_shipment(db, payload)
     response_obj = ShipmentResponse.model_validate(shipment)
 
+    try:
+        sync_shipment_created(db, shipment)
+    except Exception as exc:
+        logger.exception("Failed to enqueue shipment creation blockchain sync: %s", exc)
+
     await ws_manager.broadcast(
         event="shipment_created",
         data={
@@ -110,6 +125,44 @@ async def update_shipment_status(
     if shipment.status == "DELIVERED":
         inventory_event = receive_delivered_shipment(db, shipment.shipment_id)
     response_obj = ShipmentResponse.model_validate(shipment)
+
+    try:
+        sync_shipment_status(db, shipment, note=payload.remarks)
+    except Exception as exc:
+        logger.exception("Failed to enqueue shipment status blockchain sync: %s", exc)
+
+    if inventory_event:
+        try:
+            item = get_item_by_product_id(db, inventory_event["product_id"])
+            sync_inventory_event(
+                db,
+                event_type="STOCK_IN",
+                item=item,
+                quantity=inventory_event["quantity_received"],
+                reason="Delivered shipment received",
+                details={"shipment_id": inventory_event["shipment_id"]},
+            )
+            if item.current_stock <= item.minimum_stock_level:
+                alert_type = (
+                    "STOCKOUT" if item.current_stock <= 0 else "LOW_STOCK"
+                )
+                await ws_manager.broadcast(
+                    "inventory_alert",
+                    {
+                        "product_id": item.product_id,
+                        "product_name": item.product_name,
+                        "alert_type": alert_type,
+                        "severity": (
+                            "CRITICAL" if alert_type == "STOCKOUT" else "WARNING"
+                        ),
+                        "current_stock": item.current_stock,
+                        "minimum_stock_level": item.minimum_stock_level,
+                        "unit": item.unit,
+                        "supplier_id": item.supplier_id,
+                    },
+                )
+        except Exception as exc:
+            logger.exception("Failed to enqueue delivered inventory blockchain sync: %s", exc)
 
     await ws_manager.broadcast(
         event="shipment_status_updated",

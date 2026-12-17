@@ -421,7 +421,7 @@ export function ShipmentDetailsPage() {
 
           {relatedTxs.length === 0 ? (
             <p className="text-xs text-[#66717E] py-6 text-center">
-              Blockchain adapter check will be wired in Phase 4.
+              No audit-chain events are recorded for this shipment.
             </p>
           ) : (
             <div className="space-y-3">
@@ -439,7 +439,7 @@ export function ShipmentDetailsPage() {
                     </span>
                   </div>
                   <p className="font-mono text-[11px] text-[#66717E]">
-                    Tx: {truncateHash(tx.txHash, 12, 10)}
+                    Hash: {truncateHash(tx.blockHash, 12, 10)}
                   </p>
                   <div className="flex items-center justify-between text-[10px] font-mono text-[#66717E]">
                     <span>Block #{tx.blockNumber}</span>

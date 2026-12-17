@@ -214,6 +214,49 @@ class BlockchainVerificationResponse(BaseModel):
     details: Optional[dict[str, Any]] = None
 
 
+class BlockchainInventoryEventRequest(BaseModel):
+    """Request accepted by the separate local audit-chain application."""
+
+    event_type: str = Field(..., min_length=1, max_length=64)
+    product_id: str = Field(..., min_length=1, max_length=64)
+    product_name: str = Field(..., min_length=1, max_length=200)
+    quantity: Optional[float] = None
+    unit: Optional[str] = Field(default=None, max_length=32)
+    supplier_id: Optional[str] = Field(default=None, max_length=64)
+    recorded_by: str = Field(default="KiranaMate backend", max_length=100)
+    details: dict[str, Any] = Field(default_factory=dict)
+
+
+class SupplierEmailDraftRequest(BaseModel):
+    """Explicit, user-provided supplier email draft context."""
+
+    supplier_id: Optional[str] = Field(default=None, max_length=64)
+    supplier_name: str = Field(..., min_length=1, max_length=200)
+    to_email: str = Field(
+        ...,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        max_length=254,
+    )
+    product_id: str = Field(..., min_length=1, max_length=64)
+    product_name: str = Field(..., min_length=1, max_length=200)
+    alert_type: str = Field(
+        ...,
+        pattern=r"^(LOW_STOCK|STOCKOUT|RESTOCK_RECOMMENDATION)$",
+    )
+    current_stock: float = Field(..., ge=0)
+    incoming_stock: float = Field(default=0, ge=0)
+    minimum_stock_level: float = Field(default=0, ge=0)
+    unit: str = Field(default="units", min_length=1, max_length=32)
+    recommended_reorder_quantity: float = Field(..., ge=0)
+
+
+class SupplierEmailDraftResponse(BaseModel):
+    to: str
+    subject: str
+    body: str
+    mailto_url: str
+
+
 class MLPredictionResponse(BaseModel):
     """ML delay prediction adapter response."""
 

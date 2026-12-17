@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AnimatePresence, motion, MotionConfig } from 'motion/react'
 import { AppStateProvider } from '@/hooks/useAppState'
 import { useHealth } from '@/hooks/useHealth'
+import { useRealtimeSync } from '@/hooks/useRealtimeSync'
 import { useShipments } from '@/hooks/useShipments'
 import { useSuppliers } from '@/hooks/useSuppliers'
 import { CinematicLoader } from '@/components/layout/CinematicLoader'
@@ -14,6 +15,7 @@ import { LiveTrackingPage } from '@/pages/LiveTrackingPage'
 import { ShipmentsPage } from '@/pages/ShipmentsPage'
 import { ShipmentDetailsPage } from '@/pages/ShipmentDetailsPage'
 import { SuppliersPage } from '@/pages/SuppliersPage'
+import { InventoryPage } from '@/pages/InventoryPage'
 import { AIIntelligencePage } from '@/pages/AIIntelligencePage'
 import { BlockchainPage } from '@/pages/BlockchainPage'
 import { SettingsPage } from '@/pages/SettingsPage'
@@ -46,6 +48,7 @@ function AnimatedRoutes() {
           <Route path="/shipments" element={<ShipmentsPage />} />
           <Route path="/shipments/:id" element={<ShipmentDetailsPage />} />
           <Route path="/suppliers" element={<SuppliersPage />} />
+          <Route path="/inventory" element={<InventoryPage />} />
           <Route path="/ai" element={<AIIntelligencePage />} />
           <Route path="/blockchain" element={<BlockchainPage />} />
           <Route path="/settings" element={<SettingsPage />} />
@@ -58,6 +61,7 @@ function AnimatedRoutes() {
 
 function AppContent() {
   const [enteredDashboard, setEnteredDashboard] = useState(false)
+  useRealtimeSync()
   const healthQuery = useHealth()
   const shipmentsQuery = useShipments()
   const suppliersQuery = useSuppliers()

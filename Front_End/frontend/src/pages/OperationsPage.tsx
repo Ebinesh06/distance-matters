@@ -517,10 +517,12 @@ export function OperationsPage() {
                 Operational Risk Briefings
               </h3>
               <p className="text-[11px] text-[#66717E]">
-                Simulated advisory recommendations — separated from verified records
+                Database-derived risk briefings — not trained AI predictions
               </p>
             </div>
-            <DemoBadge label="SIMULATED AI" />
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#202630] text-white">
+              BACKEND ANALYTICS
+            </span>
           </div>
 
           <div className="divide-y divide-[#E4E8EC]">

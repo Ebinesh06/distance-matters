@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 import config
@@ -15,6 +15,20 @@ engine = create_engine(
     connect_args=connect_args,
     future=True,
 )
+
+
+def _enable_sqlite_foreign_keys(dbapi_connection, _) -> None:
+    """Enable SQLite foreign-key enforcement for each new DBAPI connection."""
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA foreign_keys=ON")
+    finally:
+        cursor.close()
+
+
+if engine.dialect.name == "sqlite":
+    event.listen(engine, "connect", _enable_sqlite_foreign_keys)
+
 
 SessionLocal = sessionmaker(
     autocommit=False,

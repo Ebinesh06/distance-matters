@@ -1,6 +1,8 @@
 import { apiRequest } from '@/services/apiClient'
 import type {
   BackendShipmentListResponse,
+  BackendSupplierEmailDraftRequest,
+  BackendSupplierEmailDraftResponse,
   BackendSupplierPerformanceResponse,
   Supplier,
 } from '@/types'
@@ -64,5 +66,17 @@ export const supplierService = {
       methodology: perf.reliability_methodology,
       totalSuppliers: perf.total_suppliers,
     }
+  },
+
+  draftEmail(
+    payload: BackendSupplierEmailDraftRequest
+  ): Promise<BackendSupplierEmailDraftResponse> {
+    return apiRequest<BackendSupplierEmailDraftResponse>(
+      '/api/suppliers/email-draft',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    )
   },
 }

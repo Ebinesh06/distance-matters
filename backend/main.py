@@ -17,7 +17,12 @@ from routes.dashboard import router as dashboard_router
 from routes.health import router as health_router
 from routes.shipments import router as shipments_router
 from routes.ai import router as ai_router
+from routes.blockchain import router as blockchain_router
+from routes.suppliers import router as suppliers_router
 from routes.inventory import router as inventory_router, ai_router as inventory_ai_router
+from services.inventory_predictor import statistical_inventory_shortage_predictor
+from services.inventory_seed import seed_inventory_if_empty
+from services.ml_service import register_inventory_predictor
 from services.seed_data import seed_database_if_empty
 from websocket_manager import ws_manager
 
@@ -32,11 +37,19 @@ logger = logging.getLogger("kiranamate")
 async def lifespan(_: FastAPI):
     """Initialize SQLite tables and seed initial paper shipment data on startup."""
     init_db()
+    if config.INVENTORY_FORECAST_ENABLED:
+        register_inventory_predictor(statistical_inventory_shortage_predictor)
+    else:
+        register_inventory_predictor(None)
+
     db = SessionLocal()
     try:
         inserted = seed_database_if_empty(db)
         if inserted:
             logger.info("Seeded %d synthetic paper shipment records.", inserted)
+        inv_inserted = seed_inventory_if_empty(db)
+        if inv_inserted:
+            logger.info("Seeded %d demo paper inventory items.", inv_inserted)
     finally:
         db.close()
     yield
@@ -107,6 +120,8 @@ app.include_router(health_router)
 app.include_router(shipments_router)
 app.include_router(dashboard_router)
 app.include_router(ai_router)
+app.include_router(blockchain_router)
+app.include_router(suppliers_router)
 app.include_router(inventory_router)
 app.include_router(inventory_ai_router)
 

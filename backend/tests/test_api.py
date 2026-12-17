@@ -22,6 +22,9 @@ os.environ["ML_ENABLED"] = "false"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from sqlalchemy import text  # noqa: E402
+from sqlalchemy.exc import IntegrityError  # noqa: E402
+
 from database import engine  # noqa: E402
 from main import app  # noqa: E402
 from models import STATUS_TO_ENUM  # noqa: E402
@@ -223,6 +226,72 @@ class KiranaMateAPITestCase(unittest.TestCase):
         self.client.post('/api/inventory', json={'product_id':'TEST-P2','product_name':'Test Flour','sku':'TEST-SKU3','current_stock':1,'unit':'kg','warehouse':'Test','minimum_stock_level':2})
         response = self.client.post('/ai/predict-shortage', json={'product_id':'TEST-P2','historical_consumption':[1,2,3]})
         self.assertEqual(response.status_code, 503)
+
+    def test_13_sqlite_foreign_key_enforcement(self) -> None:
+        with engine.connect() as connection:
+            self.assertEqual(
+                connection.execute(text("PRAGMA foreign_keys")).scalar_one(),
+                1,
+            )
+
+        with engine.connect() as connection:
+            transaction = connection.begin()
+            try:
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO shipment_history (
+                            shipment_id, status, status_code, location, remarks,
+                            updated_by, timestamp
+                        )
+                        VALUES (
+                            :shipment_id, :status, :status_code, :location, :remarks,
+                            :updated_by, :timestamp
+                        )
+                        """
+                    ),
+                    {
+                        "shipment_id": "KM-1024",
+                        "status": "IN_TRANSIT",
+                        "status_code": 2,
+                        "location": "Foreign-key test",
+                        "remarks": "Valid reference",
+                        "updated_by": "test-runner",
+                        "timestamp": "2026-12-17T15:00:00Z",
+                    },
+                )
+            finally:
+                transaction.rollback()
+
+        with engine.connect() as connection:
+            transaction = connection.begin()
+            try:
+                with self.assertRaises(IntegrityError):
+                    connection.execute(
+                        text(
+                            """
+                            INSERT INTO shipment_history (
+                                shipment_id, status, status_code, location, remarks,
+                                updated_by, timestamp
+                            )
+                            VALUES (
+                                :shipment_id, :status, :status_code, :location,
+                                :remarks, :updated_by, :timestamp
+                            )
+                            """
+                        ),
+                        {
+                            "shipment_id": "KM-MISSING",
+                            "status": "IN_TRANSIT",
+                            "status_code": 2,
+                            "location": "Foreign-key test",
+                            "remarks": "Invalid reference",
+                            "updated_by": "test-runner",
+                            "timestamp": "2026-12-17T15:00:00Z",
+                        },
+                    )
+            finally:
+                transaction.rollback()
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -11,6 +11,11 @@ def get_item(db: Session, item_id: int):
     if item is None: raise HTTPException(404, 'Inventory item not found')
     return item
 
+def get_item_by_product_id(db: Session, product_id: str):
+    item=db.query(InventoryItem).filter_by(product_id=product_id).first()
+    if item is None: raise HTTPException(404, 'Inventory item not found')
+    return item
+
 def create_item(db: Session, payload: InventoryCreate):
     item=InventoryItem(**payload.model_dump()); db.add(item)
     try: db.commit()

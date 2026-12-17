@@ -170,6 +170,24 @@ export interface BackendSupplierPerformanceResponse {
   suppliers: BackendSupplierPerformanceItem[]
 }
 
+export interface BackendHighRiskShipmentItem {
+  shipment_id: string
+  product_name: string
+  supplier: string
+  status: ShipmentStatus
+  delay_probability: number
+  risk_level: string
+  predicted_delay_days?: number | null
+}
+
+export interface BackendHighRiskShipmentsResponse {
+  threshold_low_max: number
+  threshold_medium_max: number
+  threshold_high_min: number
+  count: number
+  items: BackendHighRiskShipmentItem[]
+}
+
 export interface BackendBlockchainVerificationResponse {
   shipment_id: string
   available: boolean
@@ -187,6 +205,53 @@ export interface BackendBlockchainVerificationResponse {
   details?: Record<string, unknown> | null
 }
 
+export interface BackendBlockchainBlock {
+  index: number
+  timestamp: string
+  previous_hash: string
+  data: Record<string, unknown>
+  hash: string
+}
+
+export interface BackendBlockchainBlocksResponse {
+  block_count: number
+  blocks: BackendBlockchainBlock[]
+}
+
+export interface BackendBlockchainVerifyResponse {
+  valid: boolean
+  block_count: number
+  errors: string[]
+}
+
+export interface BackendBlockchainSyncEvent {
+  id: number
+  operation: string
+  entity_type: string
+  entity_id: string
+  payload: Record<string, unknown>
+  status: 'PENDING' | 'SENT' | 'FAILED'
+  attempts: number
+  last_error?: string | null
+  response?: Record<string, unknown> | null
+  created_at: string
+  updated_at: string
+}
+
+export interface BackendBlockchainStatus {
+  configured: boolean
+  enabled: boolean
+  status: 'available' | 'unavailable' | 'disabled' | 'unknown'
+  service_url?: string | null
+  error?: string
+  sync_counts: {
+    PENDING: number
+    SENT: number
+    FAILED: number
+  }
+  recent_events: BackendBlockchainSyncEvent[]
+}
+
 export interface BackendMLPredictionResponse {
   shipment_id: string
   available: boolean
@@ -200,6 +265,128 @@ export interface BackendMLPredictionResponse {
   model_version?: string | null
   factors?: string[] | null
   details?: Record<string, unknown> | null
+}
+
+// --- Inventory & Shortage Prediction Schemas ---
+
+export interface BackendInventoryItem {
+  id: number
+  product_id: string
+  product_name: string
+  sku: string
+  current_stock: number
+  unit: string
+  warehouse: string
+  minimum_stock_level: number
+  safety_stock: number
+  supplier_id?: string | null
+  supplier_lead_time: number
+  incoming_stock: number
+  updated_at: string
+}
+
+export interface BackendInventoryCreatePayload {
+  product_id: string
+  product_name: string
+  sku: string
+  current_stock: number
+  unit: string
+  warehouse: string
+  minimum_stock_level: number
+  safety_stock: number
+  supplier_id?: string
+  supplier_lead_time: number
+  incoming_stock: number
+}
+
+export interface BackendStockUpdatePayload {
+  movement_type: 'CONSUMPTION' | 'INCOMING'
+  quantity: number
+  reason?: string
+}
+
+export interface BackendStockMovement {
+  id: number
+  inventory_item_id: number
+  movement_type: 'CONSUMPTION' | 'INCOMING'
+  quantity: number
+  reason?: string | null
+  source_shipment_id?: string | null
+  timestamp: string
+}
+
+export interface BackendInventoryAnalytics {
+  item_count: number
+  total_current_stock: number
+  total_incoming_stock: number
+  low_stock_count: number
+}
+
+export interface BackendInventoryShortagesResponse {
+  type: string
+  count: number
+  items: BackendInventoryItem[]
+}
+
+export interface BackendShortagePredictionResult {
+  product_id: string
+  predicted_daily_demand: number
+  predicted_stockout_date?: string | null
+  days_until_stockout?: number | null
+  shortage_probability: number
+  risk_level: string
+  recommended_reorder_quantity: number
+  forecast_method?: string
+  sample_size?: number
+  demand_std_dev?: number
+  timestamp?: string
+  historical_consumption_used?: number[]
+}
+
+export interface BackendRestockRecommendationItem {
+  id?: number
+  product_name: string
+  product_id: string
+  unit?: string
+  supplier_id?: string | null
+  current_stock: number
+  incoming_stock?: number
+  minimum_stock_level?: number
+  safety_stock?: number
+  predicted_daily_demand?: number
+  predicted_stockout_date?: string | null
+  days_until_stockout?: number | null
+  shortage_probability?: number
+  recommended_reorder_quantity: number
+  risk_level: string
+  reason: string
+  timestamp: string
+}
+
+export interface BackendRestockRecommendationsResponse {
+  count: number
+  items: BackendRestockRecommendationItem[]
+}
+
+export interface BackendSupplierEmailDraftRequest {
+  supplier_id?: string
+  supplier_name: string
+  to_email: string
+  product_id: string
+  product_name: string
+  alert_type: 'LOW_STOCK' | 'STOCKOUT' | 'RESTOCK_RECOMMENDATION'
+  current_stock: number
+  incoming_stock: number
+  minimum_stock_level: number
+  unit: string
+  recommended_reorder_quantity: number
+}
+
+export interface BackendSupplierEmailDraftResponse {
+  to: string
+  subject: string
+  body: string
+  mailto_url: string
 }
 
 // --- Frontend Domain Types Adapted to Backend ---
@@ -263,13 +450,24 @@ export interface BlockchainTransaction {
   id: string
   shipmentId: string
   eventType: string
-  txHash: string
+  blockHash: string
   blockNumber: number
-  network: 'Polygon Amoy Testnet'
   timestamp: string
-  verificationStatus: 'VERIFIED_DEMO' | 'PENDING_DEMO'
-  gasUsed: string
-  isSimulated: true
+  verificationStatus: 'VERIFIED' | 'FAILED'
+  details?: Record<string, unknown>
+}
+
+export interface BlockchainSyncEvent {
+  id: number
+  operation: string
+  entityType: string
+  entityId: string
+  status: 'PENDING' | 'SENT' | 'FAILED'
+  attempts: number
+  lastError?: string | null
+  response?: Record<string, unknown> | null
+  createdAt: string
+  updatedAt: string
 }
 
 export interface AIInsight {
@@ -283,7 +481,6 @@ export interface AIInsight {
   recommendation: string
   confidence: number
   generatedAt: string
-  isSimulated: true
 }
 
 export interface ChatMessage {

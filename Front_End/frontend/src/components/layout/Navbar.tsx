@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { useAppState } from '@/hooks/useAppState'
+import { useWebSocketStatus } from '@/hooks/useRealtimeSync'
 import { useShipments } from '@/hooks/useShipments'
 import { BrandLogo } from '@/components/ui/BrandLogo'
 import { MagneticButton } from '@/components/ui/MagneticButton'
@@ -31,7 +32,7 @@ interface NavItemConfig {
 const TOP_NAV_LINKS: NavItemConfig[] = [
   { id: 'command', to: '/', label: 'Command', exact: true },
   { id: 'operations', to: '/operations', label: 'Operations' },
-  { id: 'journey', to: '/#journey', label: 'Journey', hash: '#journey' },
+  { id: 'inventory', to: '/inventory', label: 'Inventory' },
   { id: 'tracking', to: '/tracking', label: 'Live Tracking' },
   { id: 'insights', to: '/ai', label: 'Insights' },
 ]
@@ -40,6 +41,7 @@ export function Navbar({ onOpenSidebar }: NavbarProps) {
   const location = useLocation()
   const navigate = useNavigate()
   const shouldReduceMotion = useReducedMotion()
+  const wsState = useWebSocketStatus()
   const { data: shipments = [] } = useShipments()
   const {
     settings,
@@ -219,8 +221,35 @@ export function Navbar({ onOpenSidebar }: NavbarProps) {
           })}
         </nav>
 
-        {/* Right: Utility Actions + Prominent Orange Primary CTA */}
+        {/* Right: Utility Actions + Live WS Status + Primary CTA */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <span
+            title={`Realtime channel: ${wsState}`}
+            className={cn(
+              'hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono border',
+              wsState === 'CONNECTED'
+                ? 'bg-[#202630] text-white border-[#202630]'
+                : wsState === 'POLLING_FALLBACK'
+                  ? 'bg-[#F47732]/12 text-[#B44A12] border-[#F47732]/30'
+                  : 'bg-[#F3F5F7] text-[#66717E] border-[#E4E8EC]'
+            )}
+          >
+            <span
+              className={cn(
+                'w-1.5 h-1.5 rounded-full',
+                wsState === 'CONNECTED'
+                  ? 'bg-[#F47732] animate-pulse'
+                  : wsState === 'POLLING_FALLBACK'
+                    ? 'bg-[#F47732]'
+                    : 'bg-[#AAB7C5]'
+              )}
+            />
+            {wsState === 'CONNECTED'
+              ? 'LIVE WS'
+              : wsState === 'POLLING_FALLBACK'
+                ? 'POLLING'
+                : 'SYNCING'}
+          </span>
           {/* Compact Search */}
           <div ref={searchRef} className="relative hidden sm:block">
             <form

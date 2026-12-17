@@ -5,23 +5,28 @@ import {
   DASHBOARD_STATS_QUERY_KEY,
 } from '@/hooks/useDashboard'
 import { SUPPLIERS_QUERY_KEY } from '@/hooks/useSuppliers'
+import { useWebSocketStatus } from '@/hooks/useRealtimeSync'
 import { useAppState } from '@/hooks/useAppState'
 import type { BackendCreateShipmentPayload, ShipmentStatus } from '@/types'
 
 export const SHIPMENTS_QUERY_KEY = ['shipments'] as const
 
 export function useShipments() {
+  const wsState = useWebSocketStatus()
   return useQuery({
     queryKey: SHIPMENTS_QUERY_KEY,
     queryFn: () => shipmentService.list(),
+    refetchInterval: wsState === 'CONNECTED' ? false : 15_000,
   })
 }
 
 export function useShipment(id: string | undefined) {
+  const wsState = useWebSocketStatus()
   return useQuery({
     queryKey: [...SHIPMENTS_QUERY_KEY, id],
     queryFn: () => (id ? shipmentService.getById(id) : Promise.resolve(undefined)),
     enabled: Boolean(id),
+    refetchInterval: wsState === 'CONNECTED' ? false : 15_000,
   })
 }
 

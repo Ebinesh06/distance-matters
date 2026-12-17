@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import {
   Activity,
   Blocks,
+  Boxes,
   LayoutDashboard,
   MapPin,
   Package,
@@ -21,6 +22,7 @@ export const SIDEBAR_NAV_ITEMS = [
   { to: '/operations', label: 'Operations', icon: Activity },
   { to: '/tracking', label: 'Live Tracking', icon: MapPin },
   { to: '/shipments', label: 'Shipments', icon: Package },
+  { to: '/inventory', label: 'Inventory', icon: Boxes },
   { to: '/suppliers', label: 'Suppliers', icon: Truck },
   { to: '/ai', label: 'AI Intelligence', icon: Sparkles },
   { to: '/blockchain', label: 'Blockchain Verification', icon: Blocks },

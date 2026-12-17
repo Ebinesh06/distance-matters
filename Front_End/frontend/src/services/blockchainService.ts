@@ -1,75 +1,108 @@
-import { INITIAL_BLOCKCHAIN_TXS } from '@/data/mockData'
-import type { BlockchainTransaction } from '@/types'
+import { apiRequest } from '@/services/apiClient'
+import type {
+  BackendBlockchainBlocksResponse,
+  BackendBlockchainStatus,
+  BackendBlockchainSyncEvent,
+  BackendBlockchainVerifyResponse,
+  BlockchainSyncEvent,
+  BlockchainTransaction,
+} from '@/types'
 
-const STORAGE_KEY = 'kiranamate_blockchain_txs_v1'
-
-function readTxs(): BlockchainTransaction[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_BLOCKCHAIN_TXS))
-      return INITIAL_BLOCKCHAIN_TXS
-    }
-    const parsed = JSON.parse(raw) as BlockchainTransaction[]
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_BLOCKCHAIN_TXS
-  } catch {
-    return INITIAL_BLOCKCHAIN_TXS
+function mapSyncEvent(event: BackendBlockchainSyncEvent): BlockchainSyncEvent {
+  return {
+    id: event.id,
+    operation: event.operation,
+    entityType: event.entity_type,
+    entityId: event.entity_id,
+    status: event.status,
+    attempts: event.attempts,
+    lastError: event.last_error,
+    response: event.response,
+    createdAt: event.created_at,
+    updatedAt: event.updated_at,
   }
-}
-
-function writeTxs(txs: BlockchainTransaction[]): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(txs))
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
-function randomHex(length: number): string {
-  const chars = '0123456789abcdef'
-  let out = ''
-  for (let i = 0; i < length; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)]
-  }
-  return out
 }
 
 export const blockchainService = {
   async list(): Promise<BlockchainTransaction[]> {
-    // Future Polygon Amoy + FastAPI integration
-    return readTxs()
-  },
-
-  async recordSimulatedEvent(
-    shipmentId: string,
-    eventType: string
-  ): Promise<BlockchainTransaction> {
-    const current = readTxs()
-    const newTx: BlockchainTransaction = {
-      id: `TX-${900 + current.length + 1}`,
-      shipmentId,
-      eventType,
-      txHash: `0x${randomHex(64)}`,
-      blockNumber: 18492200 + current.length * 7,
-      network: 'Polygon Amoy Testnet',
-      timestamp: new Date().toISOString(),
-      verificationStatus: 'VERIFIED_DEMO',
-      gasUsed: '0.00041 POL',
-      isSimulated: true,
+    const blocksResponse =
+      await apiRequest<BackendBlockchainBlocksResponse>(
+        '/api/blockchain/blocks'
+      )
+    let verificationValid = false
+    try {
+      const verification =
+        await apiRequest<BackendBlockchainVerifyResponse>(
+          '/api/blockchain/verify'
+        )
+      verificationValid = verification.valid
+    } catch {
+      verificationValid = false
     }
-    const updated = [newTx, ...current]
-    writeTxs(updated)
-    return newTx
+
+    return blocksResponse.blocks.map((block) => {
+      const data = block.data
+      const shipmentId =
+        typeof data.shipment_id === 'string'
+          ? data.shipment_id
+          : typeof data.product_id === 'string'
+            ? data.product_id
+            : 'SYSTEM'
+      const eventType =
+        typeof data.event_type === 'string'
+          ? data.event_type
+          : typeof data.type === 'string'
+            ? data.type
+            : 'UNKNOWN'
+
+      return {
+        id: `BLOCK-${block.index}`,
+        shipmentId,
+        eventType,
+        blockHash: block.hash,
+        blockNumber: block.index,
+        timestamp: block.timestamp,
+        verificationStatus: verificationValid ? 'VERIFIED' : 'FAILED',
+        details: data,
+      }
+    })
   },
 
-  async verifyPendingDemo(txId: string): Promise<BlockchainTransaction[]> {
-    const current = readTxs()
-    const updated = current.map((tx) =>
-      tx.id === txId
-        ? { ...tx, verificationStatus: 'VERIFIED_DEMO' as const }
-        : tx
+  getStatus(): Promise<BackendBlockchainStatus> {
+    return apiRequest<BackendBlockchainStatus>('/api/blockchain/status')
+  },
+
+  verify(): Promise<BackendBlockchainVerifyResponse> {
+    return apiRequest<BackendBlockchainVerifyResponse>('/api/blockchain/verify')
+  },
+
+  async getSyncEvents(): Promise<BlockchainSyncEvent[]> {
+    const response = await apiRequest<{
+      count: number
+      items: BackendBlockchainSyncEvent[]
+    }>('/api/blockchain/sync-events')
+    return response.items.map(mapSyncEvent)
+  },
+
+  async syncShipment(shipmentId: string): Promise<BlockchainSyncEvent> {
+    const event = await apiRequest<BackendBlockchainSyncEvent>(
+      `/api/blockchain/shipments/${encodeURIComponent(shipmentId)}/sync`,
+      { method: 'POST' }
     )
-    writeTxs(updated)
-    return updated
+    return mapSyncEvent(event)
+  },
+
+  async retrySync(eventId: number): Promise<BlockchainSyncEvent> {
+    const event = await apiRequest<BackendBlockchainSyncEvent>(
+      `/api/blockchain/sync-events/${eventId}/retry`,
+      { method: 'POST' }
+    )
+    return mapSyncEvent(event)
+  },
+
+  getShipmentHistory(shipmentId: string): Promise<Record<string, unknown>> {
+    return apiRequest<Record<string, unknown>>(
+      `/api/blockchain/shipments/${encodeURIComponent(shipmentId)}/history`
+    )
   },
 }
