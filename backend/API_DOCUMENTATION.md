@@ -54,3 +54,26 @@ Shipment response format:
 Connect `ws://localhost:8000/ws/shipments`. Initial event: `{"event":"connected","timestamp":"ISO-8601","data":{"message":"Subscribed to KiranaMate real-time shipment updates.","active_connections":1}}`. Send `ping` for `pong`. Shipment create/status changes broadcast event, timestamp, shipment and history data.
 
 Validation failures return HTTP 422; missing shipments return 404; duplicate shipment IDs return 409; unavailable prediction returns 503.
+
+## Checkpoint 2 — Inventory Predictor
+
+Inventory migrations add `inventory_items`, `stock_movements`, `shipment_inventory_links`, and `inventory_predictions`; existing shipment rows are not rewritten. Inventory shortage alerts below are database threshold alerts and are distinct from Member 4's model predictions.
+
+### Inventory endpoints
+- `GET /api/inventory` — list inventory items.
+- `POST /api/inventory` — create an item. Example: `{"product_id":"P001","product_name":"Rice","sku":"RICE-01","current_stock":120,"unit":"kg","warehouse":"Main","minimum_stock_level":30,"safety_stock":15,"supplier_id":"SUP001","supplier_lead_time":4,"incoming_stock":20}`. Returns the created item (201).
+- `GET /api/inventory/{id}` — retrieve an item.
+- `PATCH /api/inventory/{id}/stock` — record movement. Consume: `{"movement_type":"CONSUMPTION","quantity":5,"reason":"Daily sales"}`; replenish: `{"movement_type":"INCOMING","quantity":20,"reason":"Purchase received"}`. Returns updated item; insufficient consumption is 422.
+- `GET /api/inventory/{id}/history` — movement history.
+- `GET /api/inventory/analytics` — item count, aggregate stock, incoming stock, low stock count.
+- `GET /api/inventory/shortages` — database low-stock alert list (`current_stock <= minimum_stock_level`), labeled `database_low_stock_alerts`.
+- `POST /api/inventory/{id}/shipment-mapping` — explicit mapping request `{"shipment_id":"KM-1024","quantity":20}`. A linked shipment increments inventory once when delivered; the unique source shipment movement prevents duplicate delivery receipts.
+
+### Shortage model and restocking
+`POST /ai/predict-shortage` request: `{"product_id":"P001","historical_consumption":[4,5,3,6],"prediction_horizon_days":30}`. Backend features sent to Member 4 include product ID, stock, historical consumption, incoming stock, lead time, safety stock and horizon. Model response must contain `predicted_daily_demand`, `shortage_probability` (0–1), `risk_level`, and `recommended_reorder_quantity`; optional `predicted_stockout_date` and `days_until_stockout` are retained. Returns 503 while model is unavailable; no values are fabricated.
+
+`GET /ai/restock-recommendations` returns saved model recommendations with product name/ID, current stock, recommended reorder quantity, risk, reason, and timestamp. No purchase order is placed automatically.
+
+WebSocket `/ws/shipments` retains shipment event envelopes and also broadcasts `inventory_updated` and `restock_recommendation` events.
+
+**Member integrations:** Member 1 can call these endpoints on the existing API base and subscribe to the existing WebSocket. Member 3's blockchain integration is unchanged. Member 4 can call `register_inventory_predictor(fn)` in `services.ml_service` or expose `POST {ML_SERVICE_URL}/predict-shortage` with `ML_ENABLED=true`; predictor input/output fields are documented above. The original shipment prediction adapter remains available.

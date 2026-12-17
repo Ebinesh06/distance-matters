@@ -10,6 +10,47 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from models import ShipmentStatus
 
 
+class InventoryCreate(BaseModel):
+    product_id: str = Field(..., min_length=1, max_length=64)
+    product_name: str = Field(..., min_length=1, max_length=200)
+    sku: str = Field(..., min_length=1, max_length=100)
+    current_stock: float = Field(..., ge=0)
+    unit: str = Field(..., min_length=1, max_length=32)
+    warehouse: str = Field(..., min_length=1, max_length=150)
+    minimum_stock_level: float = Field(default=0, ge=0)
+    safety_stock: float = Field(default=0, ge=0)
+    supplier_id: Optional[str] = None
+    supplier_lead_time: int = Field(default=0, ge=0)
+    incoming_stock: float = Field(default=0, ge=0)
+
+
+class StockUpdate(BaseModel):
+    movement_type: str = Field(..., pattern="^(CONSUMPTION|INCOMING)$")
+    quantity: float = Field(..., gt=0)
+    reason: Optional[str] = None
+
+
+class ShipmentInventoryMapping(BaseModel):
+    shipment_id: str
+    quantity: float = Field(..., gt=0)
+
+
+class InventoryPredictionRequest(BaseModel):
+    product_id: str
+    historical_consumption: list[float] = Field(default_factory=list)
+    prediction_horizon_days: int = Field(default=30, ge=1, le=365)
+
+
+class InventoryPredictionResponse(BaseModel):
+    product_id: str
+    predicted_daily_demand: float
+    predicted_stockout_date: Optional[datetime] = None
+    days_until_stockout: Optional[float] = None
+    shortage_probability: float = Field(..., ge=0, le=1)
+    risk_level: str
+    recommended_reorder_quantity: float = Field(..., ge=0)
+
+
 def _clean_required_text(value: str, field_name: str) -> str:
     cleaned = value.strip()
     if not cleaned:

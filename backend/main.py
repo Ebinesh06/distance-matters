@@ -17,6 +17,7 @@ from routes.dashboard import router as dashboard_router
 from routes.health import router as health_router
 from routes.shipments import router as shipments_router
 from routes.ai import router as ai_router
+from routes.inventory import router as inventory_router, ai_router as inventory_ai_router
 from services.seed_data import seed_database_if_empty
 from websocket_manager import ws_manager
 
@@ -106,6 +107,8 @@ app.include_router(health_router)
 app.include_router(shipments_router)
 app.include_router(dashboard_router)
 app.include_router(ai_router)
+app.include_router(inventory_router)
+app.include_router(inventory_ai_router)
 
 
 @app.websocket("/ws/shipments")

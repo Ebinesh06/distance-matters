@@ -22,6 +22,7 @@ from services import shipment_service
 from services.blockchain_service import blockchain_adapter
 from services.ml_service import ml_adapter
 from websocket_manager import ws_manager
+from services.inventory_service import receive_delivered_shipment
 
 router = APIRouter(prefix="/api/shipments", tags=["Shipments"])
 
@@ -105,6 +106,9 @@ async def update_shipment_status(
     db: Session = Depends(get_db),
 ) -> ShipmentResponse:
     shipment, history = shipment_service.update_shipment_status(db, id, payload)
+    inventory_event = None
+    if shipment.status == "DELIVERED":
+        inventory_event = receive_delivered_shipment(db, shipment.shipment_id)
     response_obj = ShipmentResponse.model_validate(shipment)
 
     await ws_manager.broadcast(
@@ -114,6 +118,8 @@ async def update_shipment_status(
             "history": shipment_service.serialize_history(history),
         },
     )
+    if inventory_event:
+        await ws_manager.broadcast(event="inventory_updated", data=inventory_event)
     return response_obj
 
 

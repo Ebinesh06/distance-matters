@@ -70,3 +70,19 @@ See [API_DOCS.md](./API_DOCS.md) for teammate request/response JSON contracts.
 - **Member 1 (Frontend - React):** Connect to `http://localhost:8000/api/...` and `ws://localhost:8000/ws/shipments`. CORS is pre-configured for `localhost:3000` and `localhost:5173`.
 - **Member 3 (Blockchain):** Set `BLOCKCHAIN_ENABLED=true`, `BLOCKCHAIN_RPC_URL`, `BLOCKCHAIN_CONTRACT_ADDRESS`, and `BLOCKCHAIN_ABI_PATH` in `.env`. The adapter expects `getShipmentStatus(string)` or `getShipment(string)` returning enum code `0..6`.
 - **Member 4 (ML):** Expose `POST /predict` on your service and set `ML_ENABLED=true` and `ML_SERVICE_URL` in `.env`.
+
+### Checkpoint 1 – Backend Development
+
+- Developed shipment tracking APIs using FastAPI and SQLite.
+- Implemented real-time status updates using WebSockets.
+- Added shipment history and dashboard analytics.
+- Prepared AI/ML and blockchain integration interfaces.
+- Completed API documentation and passed all 9 backend tests.
+
+## Checkpoint 2 — Inventory Predictor
+
+Inventory APIs: `GET/POST /api/inventory`, `GET /api/inventory/{id}`, `PATCH /api/inventory/{id}/stock`, `GET /api/inventory/{id}/history`, `GET /api/inventory/analytics`, `GET /api/inventory/shortages`. Create inventory JSON example: `{"product_id":"P001","product_name":"Rice","sku":"RICE-01","current_stock":120,"unit":"kg","warehouse":"Main","minimum_stock_level":30,"safety_stock":15,"supplier_id":"SUP001","supplier_lead_time":4,"incoming_stock":20}`. Stock changes use `{"movement_type":"CONSUMPTION|INCOMING","quantity":5,"reason":"..."}`. Shipment mapping: `POST /api/inventory/{id}/shipment-mapping` with `{"shipment_id":"KM-1024","quantity":20}`. Linked delivered shipments add inventory once.
+
+Database shortages are threshold alerts (`current_stock <= minimum_stock_level`) and work without AI. AI prediction: `POST /ai/predict-shortage` with `{"product_id":"P001","historical_consumption":[4,5,3],"prediction_horizon_days":30}`. Member 4's model returns predicted daily demand, stockout date/days, shortage probability, risk level, and reorder quantity; unavailable model returns HTTP 503. `GET /ai/restock-recommendations` lists timestamped saved recommendations. No purchase orders are created automatically.
+
+Member 4 connects through `services/ml_service.py`: register `register_inventory_predictor(fn)` or expose `POST {ML_SERVICE_URL}/predict-shortage` with `ML_ENABLED=true`. Member 1 uses the existing API base and WebSocket; new event names are `inventory_updated` and `restock_recommendation` within the existing event envelope. Member 3's blockchain adapter is unchanged.

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from enum import Enum
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Boolean, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -111,3 +111,54 @@ class ShipmentHistory(Base):
     )
 
     shipment: Mapped[Shipment] = relationship("Shipment", back_populates="history_entries")
+
+
+class InventoryItem(Base):
+    __tablename__ = "inventory_items"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    product_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    sku: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    current_stock: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    unit: Mapped[str] = mapped_column(String(32), nullable=False)
+    warehouse: Mapped[str] = mapped_column(String(150), nullable=False)
+    minimum_stock_level: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    safety_stock: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    supplier_id: Mapped[str | None] = mapped_column(String(64))
+    supplier_lead_time: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    incoming_stock: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class StockMovement(Base):
+    __tablename__ = "stock_movements"
+    __table_args__ = (UniqueConstraint("source_shipment_id", name="uq_stock_source_shipment"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    inventory_item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"), index=True)
+    movement_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    quantity: Mapped[float] = mapped_column(Float, nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(300))
+    source_shipment_id: Mapped[str | None] = mapped_column(ForeignKey("shipments.shipment_id"), nullable=True)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class ShipmentInventoryLink(Base):
+    __tablename__ = "shipment_inventory_links"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shipment_id: Mapped[str] = mapped_column(ForeignKey("shipments.shipment_id"), unique=True)
+    inventory_item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"))
+    quantity: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+
+
+class InventoryPrediction(Base):
+    __tablename__ = "inventory_predictions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    inventory_item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"), index=True)
+    predicted_daily_demand: Mapped[float] = mapped_column(Float, nullable=False)
+    predicted_stockout_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    days_until_stockout: Mapped[float | None] = mapped_column(Float)
+    shortage_probability: Mapped[float] = mapped_column(Float, nullable=False)
+    risk_level: Mapped[str] = mapped_column(String(16), nullable=False)
+    recommended_reorder_quantity: Mapped[float] = mapped_column(Float, nullable=False)
+    reason: Mapped[str] = mapped_column(String(300), nullable=False)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

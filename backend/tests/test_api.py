@@ -1,4 +1,4 @@
-"""Automated API and WebSocket tests for KiranaMate Smart Shipment Tracker backend."""
+﻿"""Automated API and WebSocket tests for KiranaMate Smart Shipment Tracker backend."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from database import engine  # noqa: E402
 from main import app  # noqa: E402
 from models import STATUS_TO_ENUM  # noqa: E402
+import models as _all_models  # noqa: E402,F401
 
 
 class KiranaMateAPITestCase(unittest.TestCase):
@@ -194,6 +195,36 @@ class KiranaMateAPITestCase(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.headers.get("access-control-allow-origin"), "http://localhost:5173")
 
+    def test_10_inventory_create_and_stock_safety(self) -> None:
+        created = self.client.post('/api/inventory', json={'product_id':'TEST-P1','product_name':'Test Rice','sku':'TEST-SKU1','current_stock':10,'unit':'kg','warehouse':'Test','minimum_stock_level':5,'safety_stock':2,'supplier_lead_time':4,'incoming_stock':5})
+        self.assertEqual(created.status_code, 201, created.text)
+        iid = created.json()['id']
+        self.assertEqual(self.client.get(f'/api/inventory/{iid}').status_code, 200)
+        self.assertEqual(self.client.patch(f'/api/inventory/{iid}/stock', json={'movement_type':'CONSUMPTION','quantity':3}).status_code, 200)
+        self.assertEqual(self.client.patch(f'/api/inventory/{iid}/stock', json={'movement_type':'CONSUMPTION','quantity':99}).status_code, 422)
+        self.assertEqual(self.client.get(f'/api/inventory/{iid}/history').json()[0]['movement_type'], 'CONSUMPTION')
+
+    def test_11_inventory_delivery_idempotency_and_ws(self) -> None:
+        created = self.client.post('/api/inventory', json={'product_id':'TEST-P2','product_name':'Test Flour','sku':'TEST-SKU2','current_stock':1,'unit':'kg','warehouse':'Test','minimum_stock_level':3})
+        iid = created.json()['id']
+        self.assertEqual(self.client.post(f'/api/inventory/{iid}/shipment-mapping', json={'shipment_id':'KM-1024','quantity':7}).status_code, 201)
+        with self.client.websocket_connect('/ws/shipments') as ws:
+            ws.receive_json()
+            self.assertEqual(self.client.patch('/api/shipments/KM-1024/status', json={'status':'DELIVERED'}).status_code, 200)
+            self.assertEqual(ws.receive_json()['event'], 'shipment_status_updated')
+            self.assertEqual(ws.receive_json()['event'], 'inventory_updated')
+        stock = self.client.get(f'/api/inventory/{iid}').json()['current_stock']
+        self.client.patch('/api/shipments/KM-1024/status', json={'status':'DELIVERED'})
+        self.assertEqual(self.client.get(f'/api/inventory/{iid}').json()['current_stock'], stock)
+
+    def test_12_inventory_analytics_and_prediction_unavailable(self) -> None:
+        self.assertEqual(self.client.get('/api/inventory/analytics').status_code, 200)
+        self.assertEqual(self.client.get('/api/inventory/shortages').status_code, 200)
+        self.client.post('/api/inventory', json={'product_id':'TEST-P2','product_name':'Test Flour','sku':'TEST-SKU3','current_stock':1,'unit':'kg','warehouse':'Test','minimum_stock_level':2})
+        response = self.client.post('/ai/predict-shortage', json={'product_id':'TEST-P2','historical_consumption':[1,2,3]})
+        self.assertEqual(response.status_code, 503)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+

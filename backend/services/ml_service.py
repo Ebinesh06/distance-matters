@@ -99,6 +99,44 @@ def predict_delay(shipment_data: dict[str, Any]) -> dict[str, Any]:
 
     Raises MLServiceUnavailableError when no trained ML model/service is connected.
     """
+
+
+def predict_inventory_shortage(payload: dict[str, Any]) -> dict[str, Any]:
+    """Call Member 4 inventory predictor through registered hook or /predict-shortage."""
+    predictor = _local_inventory_predictor
+    if predictor is not None:
+        try:
+            return _validate_inventory_prediction(predictor(payload), payload["product_id"])
+        except Exception as exc:
+            raise MLServiceUnavailableError(f"Inventory prediction unavailable: {exc}") from exc
+    if not config.ML_ENABLED or not config.ML_SERVICE_URL:
+        raise MLServiceUnavailableError("Member 4 inventory prediction model is not connected.")
+    try:
+        with httpx.Client(timeout=config.ML_TIMEOUT_SECONDS) as client:
+            response = client.post(f"{config.ML_SERVICE_URL}/predict-shortage", json=payload)
+            response.raise_for_status()
+            return _validate_inventory_prediction(response.json(), payload["product_id"])
+    except Exception as exc:
+        raise MLServiceUnavailableError(f"Member 4 inventory prediction service unavailable: {exc}") from exc
+
+
+_local_inventory_predictor: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = None
+
+
+def register_inventory_predictor(predictor: Optional[Callable[[dict[str, Any]], dict[str, Any]]]) -> None:
+    global _local_inventory_predictor
+    _local_inventory_predictor = predictor
+
+
+def _validate_inventory_prediction(raw: dict[str, Any], product_id: str) -> dict[str, Any]:
+    required = ("predicted_daily_demand", "shortage_probability", "risk_level", "recommended_reorder_quantity")
+    if not isinstance(raw, dict) or any(k not in raw for k in required):
+        raise MLServiceUnavailableError("Inventory model response is missing required prediction fields.")
+    result = dict(raw)
+    result["product_id"] = product_id
+    if not 0 <= float(result["shortage_probability"]) <= 1 or float(result["recommended_reorder_quantity"]) < 0:
+        raise MLServiceUnavailableError("Inventory model returned out-of-range values.")
+    return result
     requested_shipment_id = shipment_data.get("shipment_id")
 
     if _local_predictor is not None:
