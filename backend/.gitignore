@@ -1,0 +1,33 @@
+# Virtual environment
+venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environment & local databases
+.env
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs & IDE
+*.log
+.vscode/
+.idea/
+.pytest_cache/
+
+venv/
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+.pytest_cache/
+node_modules/
+*.log
+*.pem
+*.key
